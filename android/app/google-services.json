@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "77242119012",
+    "project_id": "myshiftplanner-64b40",
+    "storage_bucket": "myshiftplanner-64b40.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:77242119012:android:79b21368b9329c2b4e0071",
+        "android_client_info": {
+          "package_name": "com.myshiftplanner"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA9BgR4Djf03tgJJTvPd2h2CuiqNNV8YdI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
