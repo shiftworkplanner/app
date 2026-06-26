@@ -5,7 +5,7 @@ import Home from '../Screens/Home/Home'
 import Task from '../Screens/Task/Task'
 import Inbox from '../Screens/Inbox/Inbox'
 import Profile from '../Screens/Profile/Profile'
-import { HomeImg, TaskImg, InboxImg, ProfileImg } from '../theme/Images'
+import { HomeImg, TaskImg, InboxImg, ProfileImg } from '../src/theme/Images'
 const Tab = createBottomTabNavigator();
 
 const CustomTabIcon = ({source, focused}) => {
