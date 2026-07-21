@@ -1,90 +1,91 @@
 // src/components/CustomDrawerContent.js
-import React,{useState,useEffect} from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  ScrollView,
-  Image,
 } from 'react-native';
 import { DrawerContentScrollView } from '@react-navigation/drawer';
 import { scale, verticalScale, moderateScale } from 'react-native-size-matters';
 import { COLORS } from '../theme/colors';
-import auth from '@react-native-firebase/auth';
-import firestore from '@react-native-firebase/firestore';
-
-
+import { getAuth, signOut } from '@react-native-firebase/auth';
+import { onSnapshot } from '@react-native-firebase/firestore';
+import { userDocRef } from '../services/firestore';
+import useTasks from '../hooks/useTasks';
+import useLists from '../hooks/useLists';
+import { bucketTasksForMyDay, bucketTasksForPeriodScreen } from '../utils/recurrence';
 
 const MENU_ITEMS = [
-  {
-    key: 'MyDay',
-    label: 'My Day',
-    icon: '☀️',
-    badge: 5,
-    description: "Today's tasks",
-  },
-  {
-    key: 'WeeklyTasks',
-    label: 'Weekly Tasks',
-    icon: '📅',
-    badge: 3,
-    description: 'Flexible weekly items',
-  },
-  {
-    key: 'AllTasks',
-    label: 'All Tasks',
-    icon: '✅',
-    badge: null,
-    description: null,
-  },
-  {
-    key: 'ProjectLists',
-    label: 'Project Lists',
-    icon: '📋',
-    badge: null,
-    description: null,
-  },
-];
-
-const PROJECT_LISTS = [
-  { key: 'work', label: 'Work Shifts', color: '#A855F7', count: 4 },
-  { key: 'gym', label: 'Gym Sessions', color: '#10B981', count: 2 },
-  { key: 'personal', label: 'Personal', color: '#F59E0B', count: 7 },
-  { key: 'swedish', label: 'Swedish Lessons', color: '#3B82F6', count: 1 },
+  { key: 'MyDay', label: 'My Day', icon: '☀️', bucket: 'today', description: "Today's tasks" },
+  { key: 'WeeklyTasks', label: 'Weekly Tasks', icon: '📅', bucket: 'weekly_list', description: 'Flexible weekly items' },
+  { key: 'MonthlyTasks', label: 'Monthly Tasks', icon: '🗓️', bucket: 'monthly_list', description: 'Flexible monthly items' },
+  { key: 'YearlyTasks', label: 'Yearly Tasks', icon: '📊', bucket: 'yearly_list', description: 'Flexible yearly items' },
+  { key: 'AllTasks', label: 'All Tasks', icon: '✅', bucket: null, description: null },
+  { key: 'ProjectLists', label: 'Project Lists', icon: '📋', bucket: null, description: null },
 ];
 
 export default function CustomDrawerContent(props) {
   const { state, navigation } = props;
   const activeRoute = state.routes[state.index].name;
-   const [dbUser, setDbUser] = useState(null);
-  const user = auth().currentUser;
+  const [dbUser, setDbUser] = useState(null);
+  const user = getAuth().currentUser;
   const email = user?.email;
 
- useEffect(() => {
-    if (!user) return;
-    const unsubscribe = firestore()
-      .collection('users')
-      .doc(user.uid)
-      .onSnapshot((documentSnapshot) => {
-        if (documentSnapshot.exists) {
+  const { tasks } = useTasks();
+  const { lists } = useLists();
+
+  useEffect(() => {
+    if (!user) return undefined;
+    const unsubscribe = onSnapshot(
+      userDocRef(user.uid),
+      (documentSnapshot) => {
+        if (documentSnapshot.exists()) {
           setDbUser(documentSnapshot.data());
         }
-      }, (error) => {
-        console.log("Error fetching user profile:", error);
-      });
-
-    return () => unsubscribe(); 
+      },
+      (error) => {
+        console.log('Error fetching user profile:', error);
+      },
+    );
+    return unsubscribe;
   }, [user]);
 
-  const userName = dbUser?.userName || "Loading...";
+  const userName = dbUser?.userName || 'Loading...';
+
+  const badgeCounts = useMemo(() => {
+    const myDay = bucketTasksForMyDay(tasks);
+    const monthly = bucketTasksForPeriodScreen(tasks, new Date(), ['monthly_list']);
+    const yearly = bucketTasksForPeriodScreen(tasks, new Date(), ['yearly_list', 'yearly_month']);
+    return {
+      today: myDay.today.length,
+      weekly_list: myDay.weekly.length,
+      monthly_list: monthly.pending.length,
+      yearly_list: yearly.pending.length,
+    };
+  }, [tasks]);
+
+  const listCounts = useMemo(() => {
+    const counts = {};
+    tasks.forEach((t) => {
+      if (!t.listId) return;
+      counts[t.listId] = (counts[t.listId] || 0) + (t.completed ? 0 : 1);
+    });
+    return counts;
+  }, [tasks]);
+
+  const handleSignOut = () => {
+    signOut(getAuth());
+  };
 
   return (
     <View style={styles.container}>
 
       <View style={styles.header}>
         <View style={styles.avatarContainer}>
-          <Text style={styles.avatarText}>CG</Text>
+          <Text style={styles.avatarText}>
+            {userName && userName !== 'Loading...' ? userName.slice(0, 2).toUpperCase() : 'CG'}
+          </Text>
         </View>
         <View style={styles.headerInfo}>
           <Text style={styles.nameTxt}>{userName}</Text>
@@ -102,6 +103,7 @@ export default function CustomDrawerContent(props) {
         <View style={styles.section}>
           {MENU_ITEMS.map((item) => {
             const isActive = activeRoute === item.key;
+            const badge = item.bucket ? badgeCounts[item.bucket] : null;
             return (
               <TouchableOpacity
                 key={item.key}
@@ -123,7 +125,7 @@ export default function CustomDrawerContent(props) {
                     <Text style={styles.menuDescription}>{item.description}</Text>
                   ) : null}
                 </View>
-                {item.badge ? (
+                {badge ? (
                   <View style={[styles.badge, isActive && styles.badgeActive]}>
                     <Text
                       style={[
@@ -131,7 +133,7 @@ export default function CustomDrawerContent(props) {
                         isActive && styles.badgeTextActive,
                       ]}
                     >
-                      {item.badge}
+                      {badge}
                     </Text>
                   </View>
                 ) : null}
@@ -146,20 +148,25 @@ export default function CustomDrawerContent(props) {
         {/* My Lists */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>MY LISTS</Text>
-          {PROJECT_LISTS.map((list) => (
+          {lists.map((list) => (
             <TouchableOpacity
-              key={list.key}
+              key={list.id}
               style={styles.listItem}
               activeOpacity={0.7}
+              onPress={() => navigation.navigate('ProjectLists')}
             >
               <View
                 style={[styles.listDot, { backgroundColor: list.color }]}
               />
-              <Text style={styles.listLabel}>{list.label}</Text>
-              <Text style={styles.listCount}>{list.count}</Text>
+              <Text style={styles.listLabel}>{list.name}</Text>
+              <Text style={styles.listCount}>{listCounts[list.id] || 0}</Text>
             </TouchableOpacity>
           ))}
-          <TouchableOpacity style={styles.newListButton} activeOpacity={0.7}>
+          <TouchableOpacity
+            style={styles.newListButton}
+            activeOpacity={0.7}
+            onPress={() => navigation.navigate('ProjectLists')}
+          >
             <Text style={styles.newListIcon}>＋</Text>
             <Text style={styles.newListText}>New list</Text>
           </TouchableOpacity>
@@ -172,7 +179,7 @@ export default function CustomDrawerContent(props) {
           <Text style={styles.footerIcon}>⚙️</Text>
           <Text style={styles.footerText}>Settings</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.footerItem} activeOpacity={0.7}>
+        <TouchableOpacity style={styles.footerItem} activeOpacity={0.7} onPress={handleSignOut}>
           <Text style={styles.footerIcon}>🚪</Text>
           <Text style={styles.footerText}>Sign out</Text>
         </TouchableOpacity>

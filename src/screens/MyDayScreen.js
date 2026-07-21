@@ -1,5 +1,5 @@
 // src/screens/MyDayScreen.js
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,132 +7,36 @@ import {
   TouchableOpacity,
   StyleSheet,
   SafeAreaView,
+  ActivityIndicator,
 } from 'react-native';
 import { scale, verticalScale, moderateScale } from 'react-native-size-matters';
+import { useNavigation } from '@react-navigation/native';
+import { getAuth } from '@react-native-firebase/auth';
 import CustomHeader from '../components/CustomHeader';
 import TaskItem from '../components/TaskItem';
 import SectionHeader from '../components/SectionHeader';
 import AddTaskModal from '../components/AddTaskModal';
 import { COLORS } from '../theme/colors';
+import useTasks from '../hooks/useTasks';
+import useLists from '../hooks/useLists';
+import { bucketTasksForMyDay } from '../utils/recurrence';
+import {
+  toggleOneOffCompletion,
+  toggleFixedOccurrence,
+  setPeriodStatus,
+} from '../services/tasksService';
 
-const INITIAL_TASKS = {
-  overdue: [
-    {
-      id: '1',
-      title: 'Book dentist appointment',
-      time: '2 days ago',
-      priority: 'high',
-      repeat: false,
-      starred: true,
-      list: 'Personal',
-      listColor: '#F59E0B',
-    },
-    {
-      id: '2',
-      title: 'Pay gym membership',
-      time: 'Yesterday',
-      priority: 'medium',
-      repeat: 'monthly_set',
-      starred: false,
-      list: 'Gym Sessions',
-      listColor: '#10B981',
-    },
-  ],
-  today: [
-    {
-      id: '3',
-      title: 'Swedish lesson – Duolingo practice',
-      time: '6:00 PM',
-      priority: 'normal',
-      repeat: 'weekly_set',
-      starred: true,
-      list: 'Swedish Lessons',
-      listColor: '#3B82F6',
-    },
-    {
-      id: '4',
-      title: 'Check this week work shifts',
-      time: '9:00 AM',
-      priority: 'high',
-      repeat: false,
-      starred: false,
-      list: 'Work Shifts',
-      listColor: '#A855F7',
-    },
-    {
-      id: '5',
-      title: 'Pick up groceries',
-      time: '5:30 PM',
-      priority: 'medium',
-      repeat: false,
-      starred: false,
-      list: 'Personal',
-      listColor: '#F59E0B',
-    },
-  ],
-  weekly: [
-    {
-      id: '6',
-      title: 'Go to the gym',
-      time: null,
-      priority: 'normal',
-      repeat: 'weekly_list',
-      starred: false,
-      list: 'Gym Sessions',
-      listColor: '#10B981',
-      assignedDay: null,
-    },
-    {
-      id: '7',
-      title: 'Meal prep for the week',
-      time: null,
-      priority: 'normal',
-      repeat: 'weekly_list',
-      starred: false,
-      list: 'Personal',
-      listColor: '#F59E0B',
-      assignedDay: 'Sun',
-    },
-  ],
-  tomorrow: [
-    {
-      id: '8',
-      title: 'Night shift – Ward B',
-      time: '10:00 PM',
-      priority: 'high',
-      repeat: false,
-      starred: true,
-      list: 'Work Shifts',
-      listColor: '#A855F7',
-    },
-    {
-      id: '9',
-      title: 'Call Mum',
-      time: '7:00 PM',
-      priority: 'normal',
-      repeat: false,
-      starred: false,
-      list: 'Personal',
-      listColor: '#F59E0B',
-    },
-  ],
-  completed: [
-    {
-      id: '10',
-      title: 'Morning run',
-      time: '7:00 AM',
-      priority: 'normal',
-      repeat: false,
-      starred: false,
-      list: 'Gym Sessions',
-      listColor: '#10B981',
-      completed: true,
-    },
-  ],
-};
+const FIXED_TYPES = ['everyday', 'weekly_set', 'monthly_set', 'yearly_set'];
+
+function withList(task, listsById) {
+  const list = task.listId ? listsById[task.listId] : null;
+  return { ...task, list: list?.name || null, listColor: list?.color || COLORS.textTertiary };
+}
 
 export default function MyDayScreen() {
-  const [tasks, setTasks] = useState(INITIAL_TASKS);
+  const navigation = useNavigation();
+  const { tasks, loading } = useTasks();
+  const { listsById } = useLists();
   const [modalVisible, setModalVisible] = useState(false);
   const [sections, setSections] = useState({
     overdue: true,
@@ -142,7 +46,11 @@ export default function MyDayScreen() {
     completed: false,
   });
 
-  const today = new Date();
+  const uid = getAuth().currentUser?.uid;
+  const now = useMemo(() => new Date(), []);
+  const buckets = useMemo(() => bucketTasksForMyDay(tasks, now), [tasks, now]);
+
+  const today = now;
   const dateStr = today.toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',
@@ -153,17 +61,38 @@ export default function MyDayScreen() {
     setSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleAddTask = (newTask) => {
-    setTasks((prev) => ({
-      ...prev,
-      today: [newTask, ...prev.today],
-    }));
+  const handleToggle = (task, nextChecked) => {
+    if (!uid) return;
+    if (task.repeatType === 'none') {
+      toggleOneOffCompletion(uid, task.id, nextChecked);
+    } else if (FIXED_TYPES.includes(task.repeatType)) {
+      toggleFixedOccurrence(uid, task.id, { dateStr: task.mostRecentDate, completed: nextChecked });
+    } else {
+      setPeriodStatus(uid, task.id, { periodKey: task.periodKey, status: nextChecked ? 'done' : 'pending' });
+    }
   };
 
-  const handleWeeklyAction = (taskId, action) => {
-    // action: 'done' | 'skip' | 'assign'
-    console.log('Weekly action:', taskId, action);
+  const handleWeeklyAction = (task, action) => {
+    if (!uid) return;
+    if (action === 'done') setPeriodStatus(uid, task.id, { periodKey: task.periodKey, status: 'done' });
+    else if (action === 'skip') setPeriodStatus(uid, task.id, { periodKey: task.periodKey, status: 'skipped' });
+    else if (action === 'assign') navigation.navigate('WeeklyTasks');
   };
+
+  const renderTask = (task) => (
+    <TaskItem key={task.id} task={withList(task, listsById)} onToggle={(_, next) => handleToggle(task, next)} />
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <CustomHeader title="My Day" subtitle={dateStr} />
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -182,25 +111,25 @@ export default function MyDayScreen() {
         <View style={styles.summaryRow}>
           <View style={[styles.summaryChip, { backgroundColor: COLORS.overdueLight }]}>
             <Text style={[styles.summaryCount, { color: COLORS.overdue }]}>
-              {tasks.overdue.length}
+              {buckets.overdue.length}
             </Text>
             <Text style={[styles.summaryLabel, { color: COLORS.overdue }]}>Overdue</Text>
           </View>
           <View style={[styles.summaryChip, { backgroundColor: COLORS.primarySurface }]}>
             <Text style={[styles.summaryCount, { color: COLORS.primary }]}>
-              {tasks.today.length}
+              {buckets.today.length}
             </Text>
             <Text style={[styles.summaryLabel, { color: COLORS.primary }]}>Today</Text>
           </View>
           <View style={[styles.summaryChip, { backgroundColor: COLORS.weeklyBadgeLight }]}>
             <Text style={[styles.summaryCount, { color: COLORS.weeklyBadge }]}>
-              {tasks.weekly.length}
+              {buckets.weekly.length}
             </Text>
             <Text style={[styles.summaryLabel, { color: COLORS.weeklyBadge }]}>Weekly</Text>
           </View>
           <View style={[styles.summaryChip, { backgroundColor: COLORS.tomorrowLight }]}>
             <Text style={[styles.summaryCount, { color: COLORS.tomorrow }]}>
-              {tasks.tomorrow.length}
+              {buckets.tomorrow.length}
             </Text>
             <Text style={[styles.summaryLabel, { color: COLORS.tomorrow }]}>Tomorrow</Text>
           </View>
@@ -209,61 +138,54 @@ export default function MyDayScreen() {
         {/* ── OVERDUE ── */}
         <SectionHeader
           title="Overdue"
-          count={tasks.overdue.length}
+          count={buckets.overdue.length}
           color={COLORS.overdue}
           bgColor={COLORS.overdueLight}
           expanded={sections.overdue}
           onToggle={() => toggleSection('overdue')}
         />
-        {sections.overdue &&
-          tasks.overdue.map((task) => (
-            <TaskItem key={task.id} task={task} />
-          ))}
+        {sections.overdue && buckets.overdue.map(renderTask)}
 
         {/* ── TODAY ── */}
         <SectionHeader
           title="Today"
-          count={tasks.today.length}
+          count={buckets.today.length}
           color={COLORS.primary}
           bgColor={COLORS.primarySurface}
           expanded={sections.today}
           onToggle={() => toggleSection('today')}
         />
-        {sections.today &&
-          tasks.today.map((task) => (
-            <TaskItem key={task.id} task={task} />
-          ))}
+        {sections.today && buckets.today.map(renderTask)}
 
         {/* ── THIS WEEK'S FLEXIBLE TASKS ── */}
         <SectionHeader
           title="Weekly Tasks"
-          count={tasks.weekly.length}
+          count={buckets.weekly.length}
           color={COLORS.weeklyBadge}
           bgColor={COLORS.weeklyBadgeLight}
           expanded={sections.weekly}
           onToggle={() => toggleSection('weekly')}
         />
         {sections.weekly &&
-          tasks.weekly.map((task) => (
+          buckets.weekly.map((task) => (
             <View key={task.id}>
-              <TaskItem task={task} showWeeklyBadge showDayBadge />
-              {/* Weekly-specific action row */}
+              <TaskItem task={withList(task, listsById)} showWeeklyBadge />
               <View style={styles.weeklyActions}>
                 <TouchableOpacity
                   style={[styles.weeklyBtn, { backgroundColor: COLORS.doneLight }]}
-                  onPress={() => handleWeeklyAction(task.id, 'done')}
+                  onPress={() => handleWeeklyAction(task, 'done')}
                 >
                   <Text style={[styles.weeklyBtnText, { color: COLORS.done }]}>✓ Done</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.weeklyBtn, { backgroundColor: COLORS.overdueLight }]}
-                  onPress={() => handleWeeklyAction(task.id, 'skip')}
+                  onPress={() => handleWeeklyAction(task, 'skip')}
                 >
                   <Text style={[styles.weeklyBtnText, { color: COLORS.overdue }]}>✕ Skip week</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.weeklyBtn, { backgroundColor: COLORS.primarySurface }]}
-                  onPress={() => handleWeeklyAction(task.id, 'assign')}
+                  onPress={() => handleWeeklyAction(task, 'assign')}
                 >
                   <Text style={[styles.weeklyBtnText, { color: COLORS.primary }]}>📅 Assign day</Text>
                 </TouchableOpacity>
@@ -274,30 +196,24 @@ export default function MyDayScreen() {
         {/* ── TOMORROW ── */}
         <SectionHeader
           title="Tomorrow"
-          count={tasks.tomorrow.length}
+          count={buckets.tomorrow.length}
           color={COLORS.tomorrow}
           bgColor={COLORS.tomorrowLight}
           expanded={sections.tomorrow}
           onToggle={() => toggleSection('tomorrow')}
         />
-        {sections.tomorrow &&
-          tasks.tomorrow.map((task) => (
-            <TaskItem key={task.id} task={task} />
-          ))}
+        {sections.tomorrow && buckets.tomorrow.map(renderTask)}
 
         {/* ── COMPLETED ── */}
         <SectionHeader
           title="Completed Today"
-          count={tasks.completed.length}
+          count={buckets.completed.length}
           color={COLORS.done}
           bgColor={COLORS.doneLight}
           expanded={sections.completed}
           onToggle={() => toggleSection('completed')}
         />
-        {sections.completed &&
-          tasks.completed.map((task) => (
-            <TaskItem key={task.id} task={task} />
-          ))}
+        {sections.completed && buckets.completed.map(renderTask)}
 
         <View style={{ height: verticalScale(100) }} />
       </ScrollView>
@@ -314,7 +230,6 @@ export default function MyDayScreen() {
       <AddTaskModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onAdd={handleAddTask}
       />
     </SafeAreaView>
   );
@@ -324,6 +239,11 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scroll: {
     flex: 1,

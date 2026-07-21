@@ -1,5 +1,5 @@
 // src/screens/AllTasksScreen.js
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,36 +10,63 @@ import {
   TextInput,
 } from 'react-native';
 import { scale, verticalScale, moderateScale } from 'react-native-size-matters';
+import { getAuth } from '@react-native-firebase/auth';
 import CustomHeader from '../components/CustomHeader';
 import TaskItem from '../components/TaskItem';
 import AddTaskModal from '../components/AddTaskModal';
 import { COLORS } from '../theme/colors';
+import useTasks from '../hooks/useTasks';
+import useLists from '../hooks/useLists';
+import { bucketTasksForMyDay, enrichTaskForDisplay } from '../utils/recurrence';
+import { toggleOneOffCompletion, toggleFixedOccurrence, setPeriodStatus } from '../services/tasksService';
 
-const ALL_TASKS = [
-  { id: 'a1', title: 'Book dentist appointment', priority: 'high', repeat: false, starred: true, list: 'Personal', listColor: '#F59E0B', completed: false },
-  { id: 'a2', title: 'Pay gym membership', priority: 'medium', repeat: 'monthly_set', starred: false, list: 'Gym Sessions', listColor: '#10B981', completed: false },
-  { id: 'a3', title: 'Swedish lesson – Wednesday', time: '6:00 PM', priority: 'normal', repeat: 'weekly_set', starred: true, list: 'Swedish Lessons', listColor: '#3B82F6', completed: false },
-  { id: 'a4', title: 'Check shifts', time: '9:00 AM', priority: 'high', repeat: false, starred: false, list: 'Work Shifts', listColor: '#A855F7', completed: false },
-  { id: 'a5', title: 'Go to the gym', priority: 'normal', repeat: 'weekly_list', starred: false, list: 'Gym Sessions', listColor: '#10B981', completed: false },
-  { id: 'a6', title: 'Meal prep', priority: 'normal', repeat: 'weekly_list', starred: false, list: 'Personal', listColor: '#F59E0B', completed: true },
-  { id: 'a7', title: 'Night shift – Ward B', time: '10:00 PM', priority: 'high', repeat: false, starred: true, list: 'Work Shifts', listColor: '#A855F7', completed: false },
-  { id: 'a8', title: 'Call Mum', time: '7:00 PM', priority: 'normal', repeat: false, starred: false, list: 'Personal', listColor: '#F59E0B', completed: false },
-];
-
+const FIXED_TYPES = ['everyday', 'weekly_set', 'monthly_set', 'yearly_set'];
 const FILTERS = ['All', 'Today', 'Starred', 'Repeated'];
 
 export default function AllTasksScreen() {
-  const [tasks, setTasks] = useState(ALL_TASKS);
+  const { tasks } = useTasks();
+  const { listsById } = useLists();
   const [filter, setFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
 
-  const filtered = tasks.filter((t) => {
+  const uid = getAuth().currentUser?.uid;
+  const now = useMemo(() => new Date(), []);
+
+  const todayIds = useMemo(() => {
+    const buckets = bucketTasksForMyDay(tasks, now);
+    return new Set(buckets.today.map((t) => t.id));
+  }, [tasks, now]);
+
+  const enriched = useMemo(
+    () => tasks.map((t) => enrichTaskForDisplay(t, now)).filter((t) => !t.inactive),
+    [tasks, now],
+  );
+
+  const filtered = enriched.filter((t) => {
     const matchSearch = t.title.toLowerCase().includes(search.toLowerCase());
-    if (filter === 'Starred') return matchSearch && t.starred;
-    if (filter === 'Repeated') return matchSearch && t.repeat && t.repeat !== false;
-    return matchSearch;
+    if (!matchSearch) return false;
+    if (filter === 'Starred') return !!t.starred;
+    if (filter === 'Repeated') return t.repeatType !== 'none';
+    if (filter === 'Today') return todayIds.has(t.id);
+    return true;
   });
+
+  const handleToggle = (task, nextChecked) => {
+    if (!uid) return;
+    if (task.repeatType === 'none') {
+      toggleOneOffCompletion(uid, task.id, nextChecked);
+    } else if (FIXED_TYPES.includes(task.repeatType)) {
+      toggleFixedOccurrence(uid, task.id, { dateStr: task.mostRecentDate, completed: nextChecked });
+    } else {
+      setPeriodStatus(uid, task.id, { periodKey: task.periodKey, status: nextChecked ? 'done' : 'pending' });
+    }
+  };
+
+  const withList = (task) => {
+    const list = task.listId ? listsById[task.listId] : null;
+    return { ...task, list: list?.name || null, listColor: list?.color || COLORS.textTertiary };
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -86,7 +113,12 @@ export default function AllTasksScreen() {
       >
         <Text style={styles.countLabel}>{filtered.length} task{filtered.length !== 1 ? 's' : ''}</Text>
         {filtered.map((task) => (
-          <TaskItem key={task.id} task={task} showWeeklyBadge={task.repeat === 'weekly_list'} />
+          <TaskItem
+            key={task.id}
+            task={withList(task)}
+            showWeeklyBadge={task.repeatType !== 'none' && task.repeatType !== 'everyday'}
+            onToggle={(_, next) => handleToggle(task, next)}
+          />
         ))}
         {filtered.length === 0 && (
           <View style={styles.empty}>
@@ -108,7 +140,6 @@ export default function AllTasksScreen() {
       <AddTaskModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onAdd={(t) => setTasks((prev) => [t, ...prev])}
       />
     </SafeAreaView>
   );

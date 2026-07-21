@@ -1,10 +1,11 @@
-import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, ActivityIndicator } from 'react-native'
+import { View, Text, TouchableOpacity, Image, TextInput, ActivityIndicator, Alert } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import { LoginImg, UserImg, GoogleImg, AppleImg, FacebookImg, PasswordImg } from '../theme/Images'
 import { Formik } from 'formik';
 import * as Yup from 'yup';
 import { getAuth, signInAnonymously, signInWithEmailAndPassword ,signInWithCredential,GoogleAuthProvider} from '@react-native-firebase/auth'
-import firestore from '@react-native-firebase/firestore';
+import { getDoc } from '@react-native-firebase/firestore';
+import { userDocRef } from '../services/firestore';
 import { useFocusEffect } from '@react-navigation/native';
 import { useRef } from 'react';
 import { StyleSheet } from "react-native";
@@ -68,12 +69,9 @@ const SignupSchema = Yup.object().shape({
 
 
     // Optional but recommended: ensure user profile exists
-    const doc = await firestore()
-      .collection('users')
-      .doc(user.uid)
-      .get();
+    const userSnap = await getDoc(userDocRef(user.uid));
 
-    if (!doc.exists) {
+    if (!userSnap.exists()) {
       await getAuth().signOut();
       setLoading(false);
 

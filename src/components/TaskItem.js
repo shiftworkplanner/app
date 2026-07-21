@@ -1,11 +1,10 @@
 // src/components/TaskItem.js
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  Animated,
 } from 'react-native';
 import { scale, verticalScale, moderateScale } from 'react-native-size-matters';
 import { COLORS } from '../theme/colors';
@@ -17,10 +16,9 @@ export default function TaskItem({
   showWeeklyBadge = false,
   showDayBadge = false,
 }) {
-  const [checked, setChecked] = useState(task.completed || false);
+  const checked = !!task.completed;
 
   const handleToggle = () => {
-    setChecked((prev) => !prev);
     if (onToggle) onToggle(task.id, !checked);
   };
 
@@ -75,9 +73,9 @@ export default function TaskItem({
               <Text style={styles.weeklyBadgeText}>Weekly</Text>
             </View>
           )}
-          {showDayBadge && task.assignedDay ? (
+          {showDayBadge && task.assignedDayLabel ? (
             <View style={styles.dayBadge}>
-              <Text style={styles.dayBadgeText}>{task.assignedDay}</Text>
+              <Text style={styles.dayBadgeText}>{task.assignedDayLabel}</Text>
             </View>
           ) : null}
         </View>

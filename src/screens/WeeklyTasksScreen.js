@@ -1,5 +1,5 @@
 // src/screens/WeeklyTasksScreen.js
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,87 +10,46 @@ import {
   Modal,
 } from 'react-native';
 import { scale, verticalScale, moderateScale } from 'react-native-size-matters';
+import dayjs from 'dayjs';
+import { getAuth } from '@react-native-firebase/auth';
 import CustomHeader from '../components/CustomHeader';
 import TaskItem from '../components/TaskItem';
 import AddTaskModal from '../components/AddTaskModal';
 import { COLORS } from '../theme/colors';
+import useTasks from '../hooks/useTasks';
+import useLists from '../hooks/useLists';
+import { bucketTasksForPeriodScreen, getCurrentWeekDayOptions } from '../utils/recurrence';
+import { setPeriodStatus, assignPeriodDate } from '../services/tasksService';
 
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-const INITIAL_WEEKLY = [
-  {
-    id: 'w1',
-    title: 'Go to the gym',
-    priority: 'normal',
-    repeat: 'weekly_list',
-    starred: false,
-    list: 'Gym Sessions',
-    listColor: '#10B981',
-    assignedDay: null,
-    status: 'pending', // pending | done | skipped
-  },
-  {
-    id: 'w2',
-    title: 'Meal prep',
-    priority: 'normal',
-    repeat: 'weekly_list',
-    starred: false,
-    list: 'Personal',
-    listColor: '#F59E0B',
-    assignedDay: 'Sun',
-    status: 'pending',
-  },
-  {
-    id: 'w3',
-    title: 'Review weekly budget',
-    priority: 'medium',
-    repeat: 'weekly_list',
-    starred: true,
-    list: 'Personal',
-    listColor: '#F59E0B',
-    assignedDay: null,
-    status: 'done',
-  },
-  {
-    id: 'w4',
-    title: 'Check rosters for next week',
-    priority: 'high',
-    repeat: 'weekly_list',
-    starred: true,
-    list: 'Work Shifts',
-    listColor: '#A855F7',
-    assignedDay: 'Fri',
-    status: 'pending',
-  },
-];
+function withDisplay(task, listsById) {
+  const list = task.listId ? listsById[task.listId] : null;
+  return {
+    ...task,
+    list: list?.name || null,
+    listColor: list?.color || COLORS.textTertiary,
+    assignedDayLabel: task.assignedDate ? dayjs(task.assignedDate).format('ddd') : null,
+  };
+}
 
 export default function WeeklyTasksScreen() {
-  const [tasks, setTasks] = useState(INITIAL_WEEKLY);
+  const { tasks } = useTasks();
+  const { listsById } = useLists();
   const [modalVisible, setModalVisible] = useState(false);
   const [assignModalTask, setAssignModalTask] = useState(null);
 
-  const pending = tasks.filter((t) => t.status === 'pending');
-  const done = tasks.filter((t) => t.status === 'done');
-  const skipped = tasks.filter((t) => t.status === 'skipped');
+  const uid = getAuth().currentUser?.uid;
+  const now = useMemo(() => new Date(), []);
+  const { pending, done, skipped } = useMemo(
+    () => bucketTasksForPeriodScreen(tasks, now, ['weekly_list']),
+    [tasks, now],
+  );
+  const dayOptions = useMemo(() => getCurrentWeekDayOptions(now), [now]);
 
-  const markDone = (id) =>
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, status: 'done' } : t))
-    );
-  const markSkipped = (id) =>
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, status: 'skipped' } : t))
-    );
-  const assignDay = (id, day) =>
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, assignedDay: day } : t))
-    );
-
-  const handleAdd = (newTask) => {
-    setTasks((prev) => [
-      { ...newTask, status: 'pending', assignedDay: null },
-      ...prev,
-    ]);
+  const markDone = (task) => setPeriodStatus(uid, task.id, { periodKey: task.periodKey, status: 'done' });
+  const markSkipped = (task) => setPeriodStatus(uid, task.id, { periodKey: task.periodKey, status: 'skipped' });
+  const assignDay = (task, dateStr) => {
+    assignPeriodDate(uid, task.id, { periodKey: task.periodKey, dateStr });
+    setAssignModalTask(null);
   };
 
   return (
@@ -119,37 +78,40 @@ export default function WeeklyTasksScreen() {
         <Text style={styles.groupLabel}>
           TO DO THIS WEEK · {pending.length}
         </Text>
-        {pending.map((task) => (
-          <View key={task.id} style={styles.taskBlock}>
-            <TaskItem task={task} showWeeklyBadge showDayBadge />
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: COLORS.doneLight }]}
-                onPress={() => markDone(task.id)}
-              >
-                <Text style={[styles.actionBtnText, { color: COLORS.done }]}>
-                  ✓ Done
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: COLORS.overdueLight }]}
-                onPress={() => markSkipped(task.id)}
-              >
-                <Text style={[styles.actionBtnText, { color: COLORS.overdue }]}>
-                  ✕ Skip
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: COLORS.primarySurface }]}
-                onPress={() => setAssignModalTask(task)}
-              >
-                <Text style={[styles.actionBtnText, { color: COLORS.primary }]}>
-                  📅 {task.assignedDay ? `Moved to ${task.assignedDay}` : 'Assign day'}
-                </Text>
-              </TouchableOpacity>
+        {pending.map((task) => {
+          const displayTask = withDisplay(task, listsById);
+          return (
+            <View key={task.id} style={styles.taskBlock}>
+              <TaskItem task={displayTask} showWeeklyBadge showDayBadge />
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={[styles.actionBtn, { backgroundColor: COLORS.doneLight }]}
+                  onPress={() => markDone(task)}
+                >
+                  <Text style={[styles.actionBtnText, { color: COLORS.done }]}>
+                    ✓ Done
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtn, { backgroundColor: COLORS.overdueLight }]}
+                  onPress={() => markSkipped(task)}
+                >
+                  <Text style={[styles.actionBtnText, { color: COLORS.overdue }]}>
+                    ✕ Skip
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtn, { backgroundColor: COLORS.primarySurface }]}
+                  onPress={() => setAssignModalTask(task)}
+                >
+                  <Text style={[styles.actionBtnText, { color: COLORS.primary }]}>
+                    📅 {displayTask.assignedDayLabel ? `Moved to ${displayTask.assignedDayLabel}` : 'Assign day'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
 
         {/* Done */}
         {done.length > 0 && (
@@ -158,7 +120,7 @@ export default function WeeklyTasksScreen() {
               DONE THIS WEEK · {done.length}
             </Text>
             {done.map((task) => (
-              <TaskItem key={task.id} task={{ ...task, completed: true }} />
+              <TaskItem key={task.id} task={{ ...withDisplay(task, listsById), completed: true }} />
             ))}
           </>
         )}
@@ -170,7 +132,7 @@ export default function WeeklyTasksScreen() {
               SKIPPED · {skipped.length}
             </Text>
             {skipped.map((task) => (
-              <TaskItem key={task.id} task={{ ...task, completed: true }} />
+              <TaskItem key={task.id} task={{ ...withDisplay(task, listsById), completed: true }} />
             ))}
           </>
         )}
@@ -190,7 +152,6 @@ export default function WeeklyTasksScreen() {
       <AddTaskModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onAdd={handleAdd}
       />
 
       {/* Assign Day Modal */}
@@ -208,25 +169,22 @@ export default function WeeklyTasksScreen() {
               Next week it returns to your weekly list.
             </Text>
             <View style={styles.daysGrid}>
-              {DAYS.map((day) => (
+              {dayOptions.map((day) => (
                 <TouchableOpacity
-                  key={day}
+                  key={day.label}
                   style={[
                     styles.dayChip,
-                    assignModalTask?.assignedDay === day && styles.dayChipActive,
+                    assignModalTask?.assignedDate === day.dateStr && styles.dayChipActive,
                   ]}
-                  onPress={() => {
-                    assignDay(assignModalTask.id, day);
-                    setAssignModalTask(null);
-                  }}
+                  onPress={() => assignDay(assignModalTask, day.dateStr)}
                 >
                   <Text
                     style={[
                       styles.dayText,
-                      assignModalTask?.assignedDay === day && styles.dayTextActive,
+                      assignModalTask?.assignedDate === day.dateStr && styles.dayTextActive,
                     ]}
                   >
-                    {day}
+                    {day.label}
                   </Text>
                 </TouchableOpacity>
               ))}

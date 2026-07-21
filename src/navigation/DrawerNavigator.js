@@ -4,6 +4,8 @@ import { createDrawerNavigator } from '@react-navigation/drawer';
 
 import MyDayScreen from '../screens/MyDayScreen';
 import WeeklyTasksScreen from '../screens/WeeklyTasksScreen';
+import MonthlyTasksScreen from '../screens/MonthlyTasksScreen';
+import YearlyTasksScreen from '../screens/YearlyTasksScreen';
 import ProjectListsScreen from '../screens/ProjectListsScreen';
 import AllTasksScreen from '../screens/AllTasksScreen';
 import CustomDrawerContent from '../components/CustomDrawerContent';
@@ -26,6 +28,8 @@ const DrawerNavigator = () => {
         >
           <Drawer.Screen name="MyDay" component={MyDayScreen} />
           <Drawer.Screen name="WeeklyTasks" component={WeeklyTasksScreen} />
+          <Drawer.Screen name="MonthlyTasks" component={MonthlyTasksScreen} />
+          <Drawer.Screen name="YearlyTasks" component={YearlyTasksScreen} />
           <Drawer.Screen name="AllTasks" component={AllTasksScreen} />
           <Drawer.Screen name="ProjectLists" component={ProjectListsScreen} />
         </Drawer.Navigator>

@@ -1,5 +1,5 @@
 // src/screens/ProjectListsScreen.js
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -9,74 +9,59 @@ import {
   SafeAreaView,
   Modal,
   TextInput,
+  Alert,
 } from 'react-native';
 import { scale, verticalScale, moderateScale } from 'react-native-size-matters';
+import { getAuth } from '@react-native-firebase/auth';
 import CustomHeader from '../components/CustomHeader';
 import { COLORS } from '../theme/colors';
+import useLists from '../hooks/useLists';
+import useTasks from '../hooks/useTasks';
+import { createList } from '../services/listsService';
+import { enrichTaskForDisplay } from '../utils/recurrence';
 
 const LIST_COLORS = ['#A855F7', '#10B981', '#F59E0B', '#3B82F6', '#EF4444', '#EC4899', '#14B8A6'];
 
-const INITIAL_LISTS = [
-  {
-    id: 'l1',
-    name: 'Work Shifts',
-    color: '#A855F7',
-    icon: '🏥',
-    taskCount: 4,
-    completedCount: 1,
-  },
-  {
-    id: 'l2',
-    name: 'Gym Sessions',
-    color: '#10B981',
-    icon: '🏋️',
-    taskCount: 2,
-    completedCount: 0,
-  },
-  {
-    id: 'l3',
-    name: 'Personal',
-    color: '#F59E0B',
-    icon: '🌟',
-    taskCount: 7,
-    completedCount: 3,
-  },
-  {
-    id: 'l4',
-    name: 'Swedish Lessons',
-    color: '#3B82F6',
-    icon: '🇸🇪',
-    taskCount: 1,
-    completedCount: 0,
-  },
-];
-
 export default function ProjectListsScreen() {
-  const [lists, setLists] = useState(INITIAL_LISTS);
+  const { lists } = useLists();
+  const { tasks } = useTasks();
   const [modalVisible, setModalVisible] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [newListColor, setNewListColor] = useState(LIST_COLORS[0]);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleCreateList = () => {
-    if (!newListName.trim()) return;
-    setLists((prev) => [
-      ...prev,
-      {
-        id: Date.now().toString(),
-        name: newListName.trim(),
-        color: newListColor,
-        icon: '📋',
-        taskCount: 0,
-        completedCount: 0,
-      },
-    ]);
-    setNewListName('');
-    setNewListColor(LIST_COLORS[0]);
-    setModalVisible(false);
+  const uid = getAuth().currentUser?.uid;
+
+  const listStats = useMemo(() => {
+    const stats = {};
+    tasks.forEach((task) => {
+      if (!task.listId) return;
+      const enriched = enrichTaskForDisplay(task);
+      if (enriched.inactive) return;
+      if (!stats[task.listId]) stats[task.listId] = { taskCount: 0, completedCount: 0 };
+      stats[task.listId].taskCount += 1;
+      if (enriched.completed) stats[task.listId].completedCount += 1;
+    });
+    return stats;
+  }, [tasks]);
+
+  const handleCreateList = async () => {
+    if (!newListName.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await createList(uid, { name: newListName.trim(), color: newListColor, icon: '📋' });
+      setNewListName('');
+      setNewListColor(LIST_COLORS[0]);
+      setModalVisible(false);
+    } catch (err) {
+      Alert.alert('Could not create list', err.message || 'Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const totalTasks = lists.reduce((s, l) => s + l.taskCount, 0);
-  const totalDone = lists.reduce((s, l) => s + l.completedCount, 0);
+  const totalTasks = lists.reduce((s, l) => s + (listStats[l.id]?.taskCount || 0), 0);
+  const totalDone = lists.reduce((s, l) => s + (listStats[l.id]?.completedCount || 0), 0);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -116,10 +101,8 @@ export default function ProjectListsScreen() {
         {/* List cards */}
         <Text style={styles.sectionLabel}>MY LISTS · {lists.length}</Text>
         {lists.map((list) => {
-          const pct =
-            list.taskCount > 0
-              ? (list.completedCount / list.taskCount) * 100
-              : 0;
+          const stats = listStats[list.id] || { taskCount: 0, completedCount: 0 };
+          const pct = stats.taskCount > 0 ? (stats.completedCount / stats.taskCount) * 100 : 0;
           return (
             <TouchableOpacity
               key={list.id}
@@ -135,7 +118,7 @@ export default function ProjectListsScreen() {
                 <View style={styles.listCardTop}>
                   <Text style={styles.listCardName}>{list.name}</Text>
                   <Text style={styles.listCardCount}>
-                    {list.completedCount}/{list.taskCount}
+                    {stats.completedCount}/{stats.taskCount}
                   </Text>
                 </View>
                 <View style={styles.listProgressBg}>
@@ -216,12 +199,12 @@ export default function ProjectListsScreen() {
               <TouchableOpacity
                 style={[
                   styles.createBtn,
-                  !newListName.trim() && styles.createBtnDisabled,
+                  (!newListName.trim() || submitting) && styles.createBtnDisabled,
                 ]}
                 onPress={handleCreateList}
-                disabled={!newListName.trim()}
+                disabled={!newListName.trim() || submitting}
               >
-                <Text style={styles.createText}>Create List</Text>
+                <Text style={styles.createText}>{submitting ? 'Creating…' : 'Create List'}</Text>
               </TouchableOpacity>
             </View>
           </View>

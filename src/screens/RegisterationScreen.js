@@ -2,7 +2,8 @@ import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, ActivityInd
 import React, { useRef, useState } from 'react'
 import { LoginImg, UserImg, GoogleImg, AppleImg, FacebookImg, PasswordImg , InboxImg} from '../theme/Images'
 import { createUserWithEmailAndPassword, getAuth ,sendEmailVerification} from '@react-native-firebase/auth';
-import firestore from '@react-native-firebase/firestore'
+import { setDoc, serverTimestamp } from '@react-native-firebase/firestore';
+import { userDocRef } from '../services/firestore'
 import { Formik } from 'formik';
 import * as Yup from 'yup';
 import { Alert } from 'react-native';
@@ -46,10 +47,10 @@ import { Fonts, Colors } from "../theme";
 
     await sendEmailVerification(user);
 
-    await firestore().collection('users').doc(user.uid).set({
+    await setDoc(userDocRef(user.uid), {
       userName: values.userName,
       email: values.email,
-      createdAt: firestore.FieldValue.serverTimestamp(),
+      createdAt: serverTimestamp(),
     });
 
     // IMPORTANT: sign out AFTER Firestore write
